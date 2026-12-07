@@ -23,3 +23,55 @@ scratch_dir = "./.local/scratch"
 exec_enabled = false
 timeout_seconds = 30
 max_output_bytes = 65536
+
+# -----------------------------------------------------------------------------
+# Multi-host SSH inventory (optional)
+# -----------------------------------------------------------------------------
+# [[hosts]] is validated at config load and read by `kule doctor` for offline
+# preflight checks only. Multi-host tools (`host_list`, `host_status`) and
+# per-host routing or authorization for `host_exec` are planned and not
+# implemented yet; `host_exec` still runs against KULE_HOST_EXEC_TARGET.
+#
+# Notes:
+# - tools.exec_enabled defaults to false.
+# - Each host policy also has exec_enabled = false by default.
+# - When [[hosts]] is set, host_exec is only registered when tools.exec_enabled = true,
+#   KULE_HOST_EXEC_ENABLED=1, and at least one host has policy.exec_enabled = true
+#   with non-empty policy.exec_groups.
+# - SSH key_path and known_hosts_path must be regular files, owner-readable,
+#   with no group or world permission bits (for example, mode 0600).
+
+# Example: macOS workstation (workstation-1)
+# [[hosts]]
+# host_id = "workstation-1"
+# transport = "ssh"
+# platform = "macos"
+# description = "macOS workstation"
+# [hosts.ssh]
+# host = "workstation-1.example"
+# user = "operator"
+# port = 22
+# key_path = "/var/run/kule-host-ssh/workstation-1_id_ed25519"
+# known_hosts_path = "/var/run/kule-host-ssh/known_hosts"
+# [hosts.policy]
+# read_groups = ["kule-users"]
+# exec_groups = ["kule-exec"]
+# exec_enabled = false  # exec disabled by default; per-host opt-in required
+
+# Example: Linux server (server-1)
+# [[hosts]]
+# host_id = "server-1"
+# transport = "ssh"
+# platform = "linux"
+# description = "Linux production server"
+# [hosts.ssh]
+# host = "server-1.example"
+# user = "kule"
+# port = 22
+# key_path = "/var/run/kule-host-ssh/server-1_id_ed25519"
+# known_hosts_path = "/var/run/kule-host-ssh/known_hosts"
+# [hosts.policy]
+# read_groups = ["kule-users", "linux-operators"]
+# exec_groups = ["kule-exec"]
+# exec_enabled = false  # exec disabled by default; per-host opt-in required
+

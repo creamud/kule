@@ -9,7 +9,11 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .config import ConfigError, load_config
+from .config import ConfigError, is_host_exec_enabled, load_config
+from .hosts import HostTransportType
+
+HOST_SSH_DIR = Path("/var/run/kule-host-ssh")
+SSH_BINARY = Path("/usr/bin/ssh")
 
 
 def _required(value: str | None, flag: str, prompt: str) -> str:
@@ -161,16 +165,59 @@ def doctor(path: Path) -> int:
     else:
         print("PASS emergency stop is not engaged")
 
-    if cfg.tools.exec_enabled:
-        from .tools.host_exec import _configured_target
+    if cfg.hosts:
+        for host in cfg.hosts:
+            host_problems = 0
+            if host.transport == HostTransportType.SSH:
+                key = host.ssh.key_path
+                if not key.exists():
+                    print(f"FAIL host {host.host_id}: SSH key file missing")
+                    host_problems += 1
+                elif key.is_symlink() or not key.is_file():
+                    print(f"FAIL host {host.host_id}: SSH key is not a regular file")
+                    host_problems += 1
+                elif not (key.stat().st_mode & stat.S_IRUSR):
+                    print(f"FAIL host {host.host_id}: SSH key must be readable by owner")
+                    host_problems += 1
+                elif stat.S_IMODE(key.stat().st_mode) & 0o077:
+                    print(f"FAIL host {host.host_id}: SSH key must not be group- or world-readable")
+                    host_problems += 1
 
+                known_hosts = host.ssh.known_hosts_path
+                if not known_hosts.exists():
+                    print(f"FAIL host {host.host_id}: SSH known_hosts file missing")
+                    host_problems += 1
+                elif known_hosts.is_symlink() or not known_hosts.is_file():
+                    print(f"FAIL host {host.host_id}: SSH known_hosts is not a regular file")
+                    host_problems += 1
+                elif not (known_hosts.stat().st_mode & stat.S_IRUSR):
+                    print(f"FAIL host {host.host_id}: SSH known_hosts must be readable by owner")
+                    host_problems += 1
+                elif stat.S_IMODE(known_hosts.stat().st_mode) & 0o077:
+                    print(
+                        f"FAIL host {host.host_id}: "
+                        "SSH known_hosts must not have group or world permissions"
+                    )
+                    host_problems += 1
+
+                if host_problems == 0:
+                    print(f"PASS host {host.host_id}: SSH key and known_hosts")
+                else:
+                    problems += host_problems
+            else:
+                print(f"SKIP host {host.host_id}: SSH preflight not applicable")
+
+    if is_host_exec_enabled(cfg):
         if cfg.tools.developer_enabled:
             print("FAIL host execution: developer runtime cannot share host shell")
             problems += 1
+
+        from .tools.host_exec import _configured_target
+
         if cfg.tools.timeout_seconds < 15:
             print("FAIL host execution: timeout must be at least 15 seconds")
             problems += 1
-        if not Path("/usr/bin/ssh").is_file():
+        if not SSH_BINARY.is_file():
             print("FAIL host execution: SSH executable missing")
             problems += 1
         if os.environ.get("KULE_HOST_EXEC_ENABLED") != "1":
@@ -182,7 +229,7 @@ def doctor(path: Path) -> int:
             print("FAIL host execution: fixed SSH target missing or invalid")
             problems += 1
         for name in ("id_ed25519", "known_hosts"):
-            if not (Path("/var/run/kule-host-ssh") / name).is_file():
+            if not (HOST_SSH_DIR / name).is_file():
                 print(f"FAIL host execution: SSH {name} file missing")
                 problems += 1
     else:
